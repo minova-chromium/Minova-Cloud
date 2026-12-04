@@ -38,3 +38,9 @@ The rebuilt gallery passed all fourteen instrumentation tests again with native 
 ## Final gallery polish — 1.5.0
 
 All fourteen instrumentation tests passed after the final toolbar, icon and filmstrip styling changes. Debug/test compilation, Android lint and the signed release build also passed. Synthetic view renders were inspected for spacing and image visibility. The website passed the gesture, upload, album and pagination checks again, plus full-image fitting for portrait, landscape, square, panoramic and small images at four viewport sizes. Keyboard navigation remains active after an arrow becomes disabled at the gallery boundary.
+
+## Selection and named devices — 1.6.0
+
+Seventeen instrumentation tests passed on the isolated API 37 emulator. Three new checks exercise the first-use naming prompt, server-connected device label, long-press selection, cancellation, batch Trash confirmation, Select all/Deselect all, unselected-file preservation, partial deletion failure reporting and rejection of a foreign account snapshot. They also rename a real synthetic backup twice and verify that prior receipts and a pending cleanup batch resolve to matching cloud bytes without duplicate uploads or removal of the phone fixture. Synthetic app view renders were inspected for selection-state readability.
+
+The server suite has eleven passing tests. Named-device coverage verifies account isolation, Windows filename validation, duplicate phone names, destination collisions, an active-upload conflict, share/star preservation and recovery after a crash between the filesystem move and metadata commit. Existing browser, Windows sync, backup and updater tests remain included. Debug/test compilation, Android lint, and the production-signed release build pass.

@@ -54,16 +54,16 @@ final class CloudApi {
         JSONObject body=new JSONObject().put("username",username).put("password",password);
         if(invite!=null){body.put("name",name).put("token",invite);}
         HttpURLConnection login=connection(invite==null?"/api/login":"/api/join","POST",false);
-        String cookie;String csrf;
+        String cookie;String csrf;String loginUser;
         try{
             byte[] bytes=body.toString().getBytes(StandardCharsets.UTF_8);login.setDoOutput(true);login.setRequestProperty("Content-Type","application/json");login.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream output=login.getOutputStream()){output.write(bytes);}
-            JSONObject result=response(login);csrf=result.getString("csrf");cookie=login.getHeaderField("Set-Cookie");if(cookie==null)throw new IOException("Could not create a sign-in session.");cookie=cookie.split(";",2)[0];
+            JSONObject result=response(login);loginUser=result.getJSONObject("user").getString("id");csrf=result.getString("csrf");cookie=login.getHeaderField("Set-Cookie");if(cookie==null)throw new IOException("Could not create a sign-in session.");cookie=cookie.split(";",2)[0];
         }finally{login.disconnect();}
         HttpURLConnection connect=connection("/api/devices","POST",false);
         try{
             connect.setRequestProperty("Cookie",cookie);connect.setRequestProperty("X-Minova-CSRF",csrf);connect.setRequestProperty("Content-Type","application/json");connect.setDoOutput(true);
-            byte[] bytes=new JSONObject().put("name",Build.MANUFACTURER+" "+Build.MODEL).toString().getBytes(StandardCharsets.UTF_8);connect.setFixedLengthStreamingMode(bytes.length);
+            byte[] bytes=new JSONObject().put("name",DeviceIdentity.name(context,loginUser).isEmpty()?DeviceIdentity.suggestion():DeviceIdentity.name(context,loginUser)).toString().getBytes(StandardCharsets.UTF_8);connect.setFixedLengthStreamingMode(bytes.length);
             try(OutputStream output=connect.getOutputStream()){output.write(bytes);}
             JSONObject result=response(connect);SecureSession.save(context,result);return result;
         }finally{
@@ -78,14 +78,15 @@ final class CloudApi {
     String fileRoute(JSONObject item,JSONObject share,boolean inline){return "/api/download?path="+encode(item.optString("path"))+(share==null?"":"&share="+encode(share.optString("id")))+(inline?"&inline=1":"");}
     Map<String,String> mediaHeaders(){Map<String,String> headers=new HashMap<>();headers.put("Authorization","Bearer "+session.optString("token"));return headers;}
     private JSONArray backupMappings=new JSONArray();
-    void prepareBackupAlbum()throws Exception{backupMappings=request("/api/backup-album","POST",new JSONObject()).getJSONArray("mappings");}
+    void prepareBackupAlbum()throws Exception{String name=DeviceIdentity.name(context,userId());backupMappings=(name.isEmpty()?request("/api/backup-album","POST",new JSONObject()):DeviceIdentity.configure(this,name)).getJSONArray("mappings");}
     String resolveBackupTarget(String target,String hash,long size)throws Exception{
-        if(target==null||!target.startsWith("Phone backups/"))return target;
-        // Historical roots may have been merged into separate preserved albums.
-        // Only matching bytes authorize updating a receipt or cleanup target.
-        for(int i=backupMappings.length()-1;i>=0;i--){JSONObject mapping=backupMappings.getJSONObject(i);String from=mapping.getString("from"),to=mapping.getString("to");if(!from.equals("Phone backups")||!to.startsWith("Pictures/Phone backups"))continue;
-            String candidate=to+target.substring(from.length());try{if(SafeOffload.matches(this,candidate,hash,size))return candidate;}catch(ApiException error){if(error.status!=404)throw error;}
-        }return target;
+        if(target==null||!(target.startsWith("Phone backups/")||target.startsWith("Pictures/Phone backups/")))return target;
+        // Follow journalled folder moves, including later device renames. A matching
+        // checksum and size are still required before a receipt can be retargeted.
+        LinkedHashSet<String> candidates=new LinkedHashSet<>();candidates.add(target);List<String> queue=new ArrayList<>(candidates);
+        for(int cursor=0;cursor<queue.size()&&queue.size()<512;cursor++){String source=queue.get(cursor);for(int i=backupMappings.length()-1;i>=0;i--){JSONObject mapping=backupMappings.getJSONObject(i);String from=mapping.getString("from"),to=mapping.getString("to");if(!(from.equals("Phone backups")||from.startsWith("Pictures/Phone backups/"))||!(to.equals("Pictures/Phone backups")||to.startsWith("Pictures/Phone backups/"))||!source.startsWith(from+"/"))continue;String candidate=to+source.substring(from.length());if(candidates.add(candidate))queue.add(candidate);}}
+        for(int i=queue.size()-1;i>0;i--){String candidate=queue.get(i);try{if(SafeOffload.matches(this,candidate,hash,size))return candidate;}catch(ApiException error){if(error.status!=404)throw error;}}
+        return target;
     }
     void ensureFolder(String path)throws Exception{
         String built="";for(String part:path.split("/")){if(part.isEmpty())continue;built=built.isEmpty()?part:built+"/"+part;

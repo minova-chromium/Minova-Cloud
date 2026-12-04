@@ -82,3 +82,11 @@ Tap a cloud photo to open the full-screen viewer. Swipe or use previous/next but
 The gallery now uses Android ViewPager2 for finger-tracked horizontal paging, with neighbouring pages visible during a drag. A draggable thumbnail filmstrip supports quick selection; tapping the photo toggles the controls. Pinch zoom keeps paging disabled while you pan the enlarged photo, and high-resolution loading preserves the zoom. Photos continue loading near the end of the current page rather than stopping at the first 100 items.
 
 A slim toolbar, consistent outline icons and a compact thumbnail strip keep the gallery focused on the image. Controls disappear when you tap the photo and return on the next tap. Fit always displays the complete photo with its original proportions.
+
+## Multiple selection and named phones — 1.6.0
+
+Hold a photo or video in your cloud collection to select it, then tap other items to add or remove them. The toolbar shows the count, selects/deselects the currently loaded items, and moves the chosen cloud copies to Trash after confirmation. Shared incoming files are read-only. Cancel or Back exits selection. Failed deletions are reported separately; phone originals are kept.
+
+After sign-in, Name this phone asks for a recognizable name. More → Device name can change it later. Backups use `Pictures/Phone backups/<name> (<stable phone ID>)/Photos|Videos/YYYY-MM`, so they are identifiable in Windows Explorer. The small ID distinguishes phones with the same name. The server moves an existing device folder with a recovery journal; existing shares/stars follow it. Backup and cleanup receipts follow the recorded move only after SHA-256 and size verification. A running transfer can defer renaming. Choosing Later retains the current backup identity until the name is saved.
+
+The server checkout must include the authenticated `/api/backup-device` endpoint before installing this version.
