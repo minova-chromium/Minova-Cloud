@@ -29,7 +29,7 @@ public final class MainActivity extends Activity {
     private final Handler handler=new Handler(Looper.getMainLooper());
     private final LruCache<String,Bitmap> thumbnails=new LruCache<>(20*1024){@Override protected int sizeOf(String key,Bitmap value){return value.getByteCount()/1024;}};
     private LinearLayout root,body,header,content,bottom;
-    private TextView syncStatus;
+    private TextView syncStatus,updateBanner;
     private EditText search;
     private ScrollView libraryScroll;
     private String lastLibrarySignature="";
@@ -40,17 +40,20 @@ public final class MainActivity extends Activity {
     private Dialog dialog;
     private List<JSONObject> visibleItems=new ArrayList<>();
     private String album="";
-    private boolean libraryHasMore,selectionMode,selectionBusy,devicePromptShown;
+    private boolean libraryHasMore,selectionMode,selectionBusy,devicePromptShown,trashBusy;
+    private String trashRevision="";
     final LinkedHashMap<String,JSONObject> selectedMedia=new LinkedHashMap<>();
     final Map<String,FrameLayout> selectionCards=new HashMap<>();
     private LinearLayout selectionBar;private TextView selectionCount;private Button selectAll;private FrameLayout selectionDelete,selectionCancel;
-    private final Runnable refreshLoop=new Runnable(){@Override public void run(){if(foreground&&(dialog==null||!dialog.isShowing()))AppUpdater.prompt(MainActivity.this);if(foreground&&session!=null&&started){if(dialog==null||!dialog.isShowing())load(false);updateTransferStatus();}handler.postDelayed(this,10000);}};
-    @Override public void onCreate(Bundle state){super.onCreate(state);if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::goBack);readInvitation(getIntent());session=SecureSession.load(this);showRoot();handler.post(refreshLoop);AppUpdater.schedule(this);}
+    private final SharedPreferences.OnSharedPreferenceChangeListener updateChanges=(preferences,key)->{if("available".equals(key)||"ready".equals(key))handler.post(this::refreshUpdates);};
+    private void refreshUpdates(){if(!foreground||isFinishing()||isDestroyed())return;AppUpdater.Release release=AppUpdater.available(this);if(updateBanner!=null){updateBanner.setVisibility(release==null?View.GONE:View.VISIBLE);if(release!=null){updateBanner.setText("Update available · "+release.version+"   →");updateBanner.setContentDescription("Update Minova Cloud to version "+release.version);}}if(!selectionBusy&&!selectionMode&&!trashBusy&&(dialog==null||!dialog.isShowing())){AlertDialog prompt=AppUpdater.prompt(this);if(prompt!=null)dialog=prompt;}}
+    private final Runnable refreshLoop=new Runnable(){@Override public void run(){if(foreground){AppUpdater.foreground(MainActivity.this,false);refreshUpdates();}if(foreground&&session!=null&&started){if(dialog==null||!dialog.isShowing())load(false);updateTransferStatus();}handler.postDelayed(this,10000);}};
+    @Override public void onCreate(Bundle state){super.onCreate(state);if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::goBack);readInvitation(getIntent());session=SecureSession.load(this);showRoot();AppUpdater.settings(this).registerOnSharedPreferenceChangeListener(updateChanges);handler.post(refreshLoop);AppUpdater.schedule(this);}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);readInvitation(intent);if(invitation!=null){if(dialog!=null)dialog.dismiss();session=null;showRoot();}}
     private void readInvitation(Intent intent){Uri uri=intent.getData();if(uri!=null&&"https".equals(uri.getScheme())&&"cloud.project-minova.com".equals(uri.getHost())&&uri.getFragment()!=null)invitation=Uri.parse("https://cloud.project-minova.com/?"+uri.getFragment()).getQueryParameter("invite");}
-    @Override protected void onResume(){super.onResume();foreground=true;if(started&&session!=null)load(false);handler.postDelayed(()->AppUpdater.prompt(this),1200);}
+    @Override protected void onResume(){super.onResume();foreground=true;if(started&&session!=null)load(false);AppUpdater.foreground(this,true);handler.postDelayed(this::refreshUpdates,1200);}
     @Override protected void onPause(){foreground=false;super.onPause();}
-    @Override protected void onDestroy(){handler.removeCallbacksAndMessages(null);if(dialog!=null)dialog.dismiss();io.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){AppUpdater.settings(this).unregisterOnSharedPreferenceChangeListener(updateChanges);handler.removeCallbacksAndMessages(null);if(dialog!=null)dialog.dismiss();io.shutdownNow();super.onDestroy();}
     private void goBack(){if(selectionBusy){message("Finishing the selected cloud deletion…");return;}if(selectionMode){endSelection();return;}if(share!=null||!path.isEmpty()){if(!path.isEmpty()){int slash=path.lastIndexOf('/');path=slash<0?"":path.substring(0,slash);}else{share=null;view="shared";}query="";renderWorkspace();}else if(!view.equals("files")){navigate("files");}else finish();}
     @Override public boolean onKeyUp(int code,KeyEvent event){if(Build.VERSION.SDK_INT<33&&code==KeyEvent.KEYCODE_BACK){goBack();return true;}return super.onKeyUp(code,event);}
     private int dp(float value){return (int)(value*getResources().getDisplayMetrics().density+.5f);}
@@ -79,6 +82,8 @@ public final class MainActivity extends Activity {
         header=row();header.setPadding(dp(22),dp(12),dp(22),dp(12));
         ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.minova_cloud_lockup);logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setContentDescription("Minova Cloud");header.addView(logo,new LinearLayout.LayoutParams(dp(121),dp(46)));
         View divider=new View(this);divider.setBackgroundColor(LINE);LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(dp(1),dp(22));line.setMargins(dp(15),0,dp(12),0);header.addView(divider,line);header.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));add(root,header,74);
+        updateBanner=text("",12,CYAN);updateBanner.setGravity(Gravity.CENTER_VERTICAL);updateBanner.setPadding(dp(22),0,dp(22),0);updateBanner.setBackground(MinovaUi.touch(this,0xff12303a,0,0));updateBanner.setFocusable(true);updateBanner.setOnClickListener(v->startActivity(new Intent(this,AppUpdateActivity.class)));add(root,updateBanner,44);AppUpdater.Release available=AppUpdater.available(this);updateBanner.setVisibility(available==null?View.GONE:View.VISIBLE);if(available!=null){updateBanner.setText("Update available · "+available.version+"   →");updateBanner.setContentDescription("Update Minova Cloud to version "+available.version);}
+
     }
 
     private void showRoot(){started=false;if(session==null)showLogin();else renderWorkspace();}
@@ -132,7 +137,7 @@ public final class MainActivity extends Activity {
     }
 
     private void load(boolean force){
-        if(session==null||view.equals("more")||content==null||loading&&!force||selectionBusy||selectionMode&&!force)return;
+        if(session==null||view.equals("more")||content==null||loading&&!force||selectionBusy||trashBusy||selectionMode&&!force)return;
         int current=++serial;loading=true;String currentView=view,currentPath=path,currentQuery=query,currentAlbum=album;JSONObject currentShare=share;CloudApi api=new CloudApi(this,session);
         if(force){content.removeAllViews();add(content,text("Opening your space…",14,MUTED),-2);}
         io.execute(()->{try{
@@ -156,10 +161,12 @@ public final class MainActivity extends Activity {
     private void renderItems(JSONObject result,CloudApi api){
         int scrollPosition=libraryScroll==null?0:libraryScroll.getScrollY();content.removeAllViews();JSONArray array=result.optJSONArray("items");List<JSONObject> items=new ArrayList<>();if(array!=null)for(int i=0;i<array.length();i++)items.add(array.optJSONObject(i));
         if(!isMedia())Collections.sort(items,(a,b)->{int directories=Boolean.compare(b.optBoolean("isDirectory"),a.optBoolean("isDirectory"));return directories!=0?directories:a.optString("name").compareToIgnoreCase(b.optString("name"));});
+        if(view.equals("trash"))trashRevision=result.optString("revision");
         visibleItems=new ArrayList<>(items);libraryHasMore=result.optBoolean("hasMore");selectionCards.clear();Set<String> available=new HashSet<>();for(JSONObject item:items)if(ownMedia(item))available.add(item.optString("path"));selectedMedia.keySet().retainAll(available);
         if(view.equals("files")&&path.isEmpty()&&share==null&&query.isEmpty())welcomePanel();
         LinearLayout caption=row();String countLabel=items.size()+" "+(isMedia()?view:"items")+(result.optBoolean("hasMore")?" shown":"");TextView label=eyebrow(query.isEmpty()?(isMedia()?"YOUR COLLECTION":"ALL FILES"):"SEARCH RESULTS");caption.addView(label,new LinearLayout.LayoutParams(0,-2,1));caption.addView(text(countLabel,10,MUTED));
-        if(view.equals("files")&&share==null&&query.isEmpty()){FrameLayout folder=iconButton("new-folder",false,"New folder",this::newFolder);folder.setBackground(MinovaUi.touch(this,NIGHT,0,6));LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(42),dp(36));params.leftMargin=dp(6);caption.addView(folder,params);}add(content,caption,36);space(content,9);
+        if(view.equals("files")&&share==null&&query.isEmpty()){FrameLayout folder=iconButton("new-folder",false,"New folder",this::newFolder);folder.setBackground(MinovaUi.touch(this,NIGHT,0,6));LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(42),dp(36));params.leftMargin=dp(6);caption.addView(folder,params);}add(content,caption,36);space(content,9);if(view.equals("trash")){Button empty=button("Empty Trash",false,this::confirmEmptyTrash);empty.setContentDescription("Empty Trash permanently");empty.setTextColor(0xffff8589);empty.setEnabled(!items.isEmpty()&&!trashBusy);add(content,empty,46);space(content,14);}
+
         if(items.isEmpty()){
             LinearLayout empty=column();empty.setGravity(Gravity.CENTER);empty.setPadding(dp(22),dp(28),dp(22),dp(30));empty.setBackground(panel(SURFACE));ImageView icon=glyph(isMedia()?view:view.equals("trash")?"trash":"cloud",CYAN,40);empty.addView(icon);space(empty,17);TextView emptyTitle=text(!query.isEmpty()?"Nothing matched this time.":isMedia()?"Make room for your "+view+".":"Ready for what’s next.",20,WHITE);emptyTitle.setGravity(Gravity.CENTER);add(empty,emptyTitle,-2);space(empty,10);TextView help=text(!query.isEmpty()?"Try another name or search term.":isMedia()?"Add your favorites, or turn on phone backup in More.":view.equals("trash")?"Deleted items appear here. You can restore them whenever you need.":"Add files with the + button above. Every file starts private.",12,MUTED);help.setGravity(Gravity.CENTER);help.setLineSpacing(dp(3),1);add(empty,help,-2);add(content,empty,-2);
         }else if(isMedia()){
@@ -189,6 +196,7 @@ public final class MainActivity extends Activity {
         if(view.equals("photos")&&item.optString("name").toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|webp|gif|avif)$"))thumbnail(image,item,api);return card;
     }
 
+    private void confirmEmptyTrash(){if(trashBusy||visibleItems.isEmpty()||session==null)return;String revision=trashRevision;int count=visibleItems.size();CloudApi api=new CloudApi(this,session);dialog=new AlertDialog.Builder(this).setTitle("Permanently empty Trash?").setMessage("Delete all "+count+" items in your Trash permanently? Files inside deleted folders are included. This cannot be undone. Your active cloud files and phone originals are kept.").setNegativeButton("Cancel",null).setPositiveButton("Delete permanently",(d,w)->{trashBusy=true;syncStatus.setText("Emptying Trash…");io.execute(()->{try{SafeOffload.current(this,api.userId());JSONObject result=api.request("/api/trash","DELETE",new JSONObject().put("confirm",true).put("revision",revision));runOnUiThread(()->{trashBusy=false;if(isFinishing()||isDestroyed()||session==null||!api.userId().equals(new CloudApi(this,session).userId()))return;message(result.optInt("deleted")+" permanently deleted"+(result.optInt("failed")>0?" · Some items need a retry":""));lastLibrarySignature="";load(true);});}catch(Exception error){runOnUiThread(()->{trashBusy=false;message(error.getMessage());load(true);});}});}).show();}
     private boolean ownMedia(JSONObject item){return session!=null&&share==null&&!item.has("_share")&&!item.optBoolean("isDirectory")&&!item.optString("path").isEmpty()&&(itemKind(item).equals("photos")||itemKind(item).equals("videos"));}
     private void toggleMedia(JSONObject item){if(selectionBusy||!ownMedia(item))return;String key=item.optString("path");if(selectedMedia.remove(key)==null)selectedMedia.put(key,item);selectionMode=true;updateSelection();}
     private void endSelection(){if(selectionBusy)return;selectedMedia.clear();selectionMode=false;updateSelection();load(false);}
@@ -222,7 +230,7 @@ public final class MainActivity extends Activity {
             if(view.equals("photos")&&libraryHasMore){String galleryQuery=query,galleryAlbum=album;gallery.setMore(visibleItems.size(),offset->{JSONObject page=galleryApi.request("/api/library?kind=photos&q="+CloudApi.encode(galleryQuery)+"&album="+galleryAlbum+"&offset="+offset+"&limit=100","GET",null);JSONArray rows=page.getJSONArray("items");List<PhotoGalleryDialog.Photo> additional=new ArrayList<>();for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(PhotoGalleryDialog.isPhoto(row))additional.add(new PhotoGalleryDialog.Photo(row,row,null));}return new PhotoGalleryDialog.Page(additional,rows.length(),page.optBoolean("hasMore"));});}dialog=gallery;gallery.show();
         }catch(Exception error){message(error.getMessage());}
     }
-    private void actions(JSONObject item){
+    private void actions(JSONObject item){if(view.equals("trash")&&item.optBoolean("purging")){message("Permanent deletion is pending. Use Empty Trash to retry.");return;}
         boolean incoming=itemShare(item)!=null;ArrayList<String> labels=new ArrayList<>();if(view.equals("trash"))labels.add("Restore");else{if(!item.optBoolean("isDirectory")){labels.add("Open");labels.add("Save to phone");}if(!incoming){labels.add("Share with a member");labels.add(item.optBoolean("starred")?"Remove star":"Star");labels.add("Rename");labels.add("Move to trash");}}
         dialog=new AlertDialog.Builder(this).setTitle(item.optString("name")).setItems(labels.toArray(new String[0]),(d,index)->{
             String action=labels.get(index);switch(action){case "Open":openItem(item);break;case "Save to phone":download(item,true);break;case "Share with a member":shareItem(item);break;case "Star":case "Remove star":mutation("/api/star",newObject("path",item.optString("path")),"Star updated");break;case "Rename":editDialog("Rename",item.optString("name"),value->mutation("/api/rename",newObject("path",item.optString("path"),"name",value),"Name updated"));break;case "Move to trash":dialog=new AlertDialog.Builder(this).setTitle("Move to trash?").setMessage("You can restore this item later. Its existing shares will be removed.").setNegativeButton("Cancel",null).setPositiveButton("Move to trash",(confirm,which)->mutation("/api/trash",newObject("path",item.optString("path")),"Moved to trash")).show();break;case "Restore":mutation("/api/restore",newObject("id",item.optString("id")),"Item restored");break;}

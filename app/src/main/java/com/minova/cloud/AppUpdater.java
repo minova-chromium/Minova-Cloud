@@ -5,6 +5,7 @@ import android.content.*;
 import android.content.pm.*;
 import android.net.*;
 import android.os.Build;
+import android.os.SystemClock;
 import android.provider.Settings;
 import androidx.core.content.FileProvider;
 import androidx.work.*;
@@ -21,6 +22,17 @@ final class AppUpdater {
     static final String REPOSITORY="minova-chromium/Minova-Cloud",PACKAGE="com.minova.cloud";
     static final String RELEASES="https://github.com/"+REPOSITORY+"/releases/";
     static final Semaphore LOCK=new Semaphore(1);
+    static final long FOREGROUND_INTERVAL=2*60*1000L,RETRY_INTERVAL=30000L;
+    private static final ExecutorService FOREGROUND=Executors.newSingleThreadExecutor();
+    private static boolean foregroundRunning;private static long foregroundAttempt,foregroundInterval=FOREGROUND_INTERVAL;
+    interface Source {Release latest(Context context)throws Exception;void download(Context context,Release release)throws Exception;boolean metered(Context context);}
+    private static final Source OFFICIAL=new Source(){public Release latest(Context context)throws Exception{return AppUpdater.latest(context);}public void download(Context context,Release release)throws Exception{AppUpdater.download(context,release);}public boolean metered(Context context){return context.getSystemService(ConnectivityManager.class).isActiveNetworkMetered();}};
+    static boolean foregroundDue(long now,long lastAttempt,long interval,boolean opening){return lastAttempt==0||now<lastAttempt||now-lastAttempt>=(opening?RETRY_INTERVAL:interval);}
+    static synchronized void foreground(Context context,boolean opening){
+        if(BuildConfig.DEBUG||foregroundRunning||!foregroundDue(SystemClock.elapsedRealtime(),foregroundAttempt,foregroundInterval,opening))return;
+        foregroundAttempt=SystemClock.elapsedRealtime();foregroundRunning=true;Context app=context.getApplicationContext();
+        FOREGROUND.execute(()->{long interval=RETRY_INTERVAL;try{if(check(app,false))interval=FOREGROUND_INTERVAL;}catch(Exception ignored){}finally{synchronized(AppUpdater.class){foregroundInterval=interval;foregroundRunning=false;}}});
+    }
     static final long MAX_APK=128L*1024*1024;
     static final class Release {
         final String version,hash,certificate;final int code;
@@ -76,28 +88,37 @@ final class AppUpdater {
             verifyArchive(context,partial,release,installedCertificate(context));if(!partial.renameTo(target))throw new IOException("Could not finish saving the update.");
         }finally{connection.disconnect();if(partial.exists())partial.delete();}
     }
-    static void check(Context context,boolean manualDownload)throws Exception{
-        if(manualDownload)LOCK.acquire();else if(!LOCK.tryAcquire())return;
+    static boolean check(Context context,boolean manualDownload)throws Exception{
+        if(BuildConfig.DEBUG){settings(context).edit().putString("status","Automatic updates are disabled in debug builds.").apply();return false;}
+        return check(context,manualDownload,OFFICIAL,BuildConfig.VERSION_CODE);
+    }
+    static boolean check(Context context,boolean manualDownload,Source source,int installedCode)throws Exception{
+        if(manualDownload)LOCK.acquire();else if(!LOCK.tryAcquire())return false;
         SharedPreferences preferences=settings(context);
         try{
-            if(BuildConfig.DEBUG){preferences.edit().putString("status","Automatic updates are disabled in debug builds.").apply();return;}
-            preferences.edit().putString("status","Checking for updates…").apply();Release release=latest(context);preferences.edit().putLong("checked",System.currentTimeMillis()).apply();
-            if(release.code<=BuildConfig.VERSION_CODE){preferences.edit().remove("available").remove("ready").putString("status","You're up to date · "+BuildConfig.VERSION_NAME).apply();return;}
+            preferences.edit().putString("status","Checking for updates…").apply();Release release=source.latest(context);preferences.edit().putLong("checked",System.currentTimeMillis()).apply();
+            if(release.code<=installedCode){preferences.edit().remove("available").remove("ready").putString("status","You're up to date · "+BuildConfig.VERSION_NAME).apply();return true;}
             JSONObject saved=new JSONObject().put("version",release.version).put("versionCode",release.code).put("sha256",release.hash).put("certificateSha256",release.certificate).put("package",PACKAGE).put("file","Minova-Cloud.apk");preferences.edit().putString("available",saved.toString()).apply();
-            boolean metered=context.getSystemService(ConnectivityManager.class).isActiveNetworkMetered();
-            if(manualDownload||!preferences.getBoolean("wifiOnly",true)||!metered){preferences.edit().putString("status","Downloading Minova Cloud "+release.version+"…").apply();download(context,release);preferences.edit().putInt("ready",release.code).putString("status","Version "+release.version+" is ready to install.").apply();}
-            else preferences.edit().putString("status","Version "+release.version+" is available. Automatic download is waiting for Wi-Fi.").apply();
+            // Advertise the verified release before a download, including on mobile data
+            // or when a later download fails. In-app prompts do not need notifications.
             notifyUpdate(context,release);
+            if(manualDownload||!preferences.getBoolean("wifiOnly",true)||!source.metered(context)){preferences.edit().putString("status","Downloading Minova Cloud "+release.version+"…").apply();source.download(context,release);preferences.edit().putInt("ready",release.code).putString("status","Version "+release.version+" is ready to install.").apply();}
+            else preferences.edit().putString("status","Version "+release.version+" is available. Automatic download is waiting for Wi-Fi.").apply();
+            return true;
         }catch(Exception error){preferences.edit().putString("status",error.getMessage()==null?"Update check failed. Your current app is kept.":error.getMessage()).apply();throw error;}
         finally{LOCK.release();}
     }
     static Release available(Context context){try{String value=settings(context).getString("available",null);if(value==null)return null;Release release=parse(new JSONObject(value),installedCertificate(context));return release.code>BuildConfig.VERSION_CODE?release:null;}catch(Exception error){return null;}}
     static void notifyUpdate(Context context,Release release){SharedPreferences preferences=settings(context);if(preferences.getInt("notified",0)==release.code)return;NotificationManager manager=context.getSystemService(NotificationManager.class);if(!manager.areNotificationsEnabled())return;
         manager.createNotificationChannel(new NotificationChannel("cloud-updates","Minova Cloud updates",NotificationManager.IMPORTANCE_DEFAULT));PendingIntent open=PendingIntent.getActivity(context,73,new Intent(context,AppUpdateActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-        manager.notify(73,new Notification.Builder(context,"cloud-updates").setSmallIcon(R.drawable.minova_cloud_notification).setContentTitle("Minova Cloud "+release.version+" is available").setContentText("Tap to update inside Minova Cloud").setContentIntent(open).setAutoCancel(true).build());preferences.edit().putInt("notified",release.code).apply();
+        try{manager.notify(73,new Notification.Builder(context,"cloud-updates").setSmallIcon(R.drawable.minova_cloud_notification).setContentTitle("Minova Cloud "+release.version+" is available").setContentText("Tap to update inside Minova Cloud").setContentIntent(open).setAutoCancel(true).build());preferences.edit().putInt("notified",release.code).apply();}catch(SecurityException ignored){}
     }
-    static void prompt(Activity activity){if(BuildConfig.DEBUG||activity.isFinishing())return;Release release=available(activity);if(release==null)return;SharedPreferences preferences=settings(activity);long now=System.currentTimeMillis();if(preferences.getInt("prompted",0)==release.code&&now-preferences.getLong("promptedAt",0)<24*60*60*1000L)return;preferences.edit().putInt("prompted",release.code).putLong("promptedAt",now).apply();
-        new AlertDialog.Builder(activity).setTitle("Minova Cloud update").setMessage("Version "+release.version+" is available. Update here without visiting the website. Your sign-in and files are kept.").setNegativeButton("Later",null).setPositiveButton("Update",(d,w)->activity.startActivity(new Intent(activity,AppUpdateActivity.class).putExtra("install",true))).show();
+    static AlertDialog prompt(Activity activity){if(BuildConfig.DEBUG)return null;return showPrompt(activity,available(activity),System.currentTimeMillis());}
+    static AlertDialog showPrompt(Activity activity,Release release,long now){
+        if(activity.isFinishing()||activity.isDestroyed()||!activity.hasWindowFocus()||release==null)return null;
+        SharedPreferences preferences=settings(activity);if(preferences.getInt("prompted",0)==release.code&&now-preferences.getLong("promptedAt",0)<24*60*60*1000L)return null;
+        AlertDialog prompt=new AlertDialog.Builder(activity).setTitle("Minova Cloud update").setMessage("Version "+release.version+" is available. Update here without visiting the website. Your sign-in and files are kept.").setNegativeButton("Later",null).setPositiveButton("Update",(d,w)->activity.startActivity(new Intent(activity,AppUpdateActivity.class).putExtra("install",true))).create();
+        prompt.show();preferences.edit().putInt("prompted",release.code).putLong("promptedAt",now).apply();return prompt;
     }
     static void install(Activity activity,Release release)throws Exception{
         if(release.code<=BuildConfig.VERSION_CODE)throw new IOException("This update is already installed.");
