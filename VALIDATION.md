@@ -1,4 +1,4 @@
-# Android 1.4.0 validation
+# Android 1.5.0 validation
 
 Eight instrumentation tests passed on an isolated Android API 37 emulator using a fresh synthetic Minova server on port 4178:
 

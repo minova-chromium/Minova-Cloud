@@ -75,7 +75,7 @@ For the full eight-test suite, run `node test/fixture.mjs` in this checkout with
 
 The Cloud header uses the supplied two-row white/cyan wordmark. Its lettering is retained exactly; transparent padding is trimmed for display. The approved cloud/M launcher icon is retained.
 
-## Photo browsing — 1.4.0
+## Photo browsing — 1.5.0
 
 Tap a cloud photo to open the full-screen viewer. Swipe or use previous/next buttons, pinch or double-tap to zoom, drag a zoomed photo, and use Fit to return to the full image. Adjacent photos preload; the viewer keeps a bounded memory cache and cancels obsolete requests. Save to phone and Open with always use the selected photo. Photos uploaded from the Photos tab go into Pictures, and Videos uploads go into Videos. The phone gallery opened from More also uses those media folders.
 
