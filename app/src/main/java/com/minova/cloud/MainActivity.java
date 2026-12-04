@@ -40,6 +40,7 @@ public final class MainActivity extends Activity {
     private Dialog dialog;
     private List<JSONObject> visibleItems=new ArrayList<>();
     private String album="";
+    private boolean libraryHasMore;
     private final Runnable refreshLoop=new Runnable(){@Override public void run(){if(foreground&&(dialog==null||!dialog.isShowing()))AppUpdater.prompt(MainActivity.this);if(foreground&&session!=null&&started){if(dialog==null||!dialog.isShowing())load(false);updateTransferStatus();}handler.postDelayed(this,10000);}};
     @Override public void onCreate(Bundle state){super.onCreate(state);if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::goBack);readInvitation(getIntent());session=SecureSession.load(this);showRoot();handler.post(refreshLoop);AppUpdater.schedule(this);}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);readInvitation(intent);if(invitation!=null){if(dialog!=null)dialog.dismiss();session=null;showRoot();}}
@@ -151,7 +152,7 @@ public final class MainActivity extends Activity {
     private void renderItems(JSONObject result,CloudApi api){
         int scrollPosition=libraryScroll==null?0:libraryScroll.getScrollY();content.removeAllViews();JSONArray array=result.optJSONArray("items");List<JSONObject> items=new ArrayList<>();if(array!=null)for(int i=0;i<array.length();i++)items.add(array.optJSONObject(i));
         if(!isMedia())Collections.sort(items,(a,b)->{int directories=Boolean.compare(b.optBoolean("isDirectory"),a.optBoolean("isDirectory"));return directories!=0?directories:a.optString("name").compareToIgnoreCase(b.optString("name"));});
-        visibleItems=new ArrayList<>(items);
+        visibleItems=new ArrayList<>(items);libraryHasMore=result.optBoolean("hasMore");
         if(view.equals("files")&&path.isEmpty()&&share==null&&query.isEmpty())welcomePanel();
         LinearLayout caption=row();String countLabel=items.size()+" "+(isMedia()?view:"items")+(result.optBoolean("hasMore")?" shown":"");TextView label=eyebrow(query.isEmpty()?(isMedia()?"YOUR COLLECTION":"ALL FILES"):"SEARCH RESULTS");caption.addView(label,new LinearLayout.LayoutParams(0,-2,1));caption.addView(text(countLabel,10,MUTED));
         if(view.equals("files")&&share==null&&query.isEmpty()){FrameLayout folder=iconButton("new-folder",false,"New folder",this::newFolder);folder.setBackground(MinovaUi.touch(this,NIGHT,0,6));LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(42),dp(36));params.leftMargin=dp(6);caption.addView(folder,params);}add(content,caption,36);space(content,9);
@@ -202,7 +203,8 @@ public final class MainActivity extends Activity {
         try{List<PhotoGalleryDialog.Photo> photos=new ArrayList<>();int selected=-1;
             for(JSONObject candidate:visibleItems)if(!candidate.optBoolean("isDirectory")&&candidate.optString("name").toLowerCase(Locale.ROOT).matches(".*\\.(jpg|jpeg|png|webp|gif|avif|heic|heif|bmp|tif|tiff|dng)$")){if(candidate==item)selected=photos.size();photos.add(new PhotoGalleryDialog.Photo(candidate,resolved(candidate),itemShare(candidate)));}
             if(selected<0){selected=photos.size();photos.add(new PhotoGalleryDialog.Photo(item,resolved(item),itemShare(item)));}
-            dialog=new PhotoGalleryDialog(this,new CloudApi(this,session),photos,selected,this::download);dialog.show();
+            CloudApi galleryApi=new CloudApi(this,session);PhotoGalleryDialog gallery=new PhotoGalleryDialog(this,galleryApi,photos,selected,this::download);
+            if(view.equals("photos")&&libraryHasMore){String galleryQuery=query,galleryAlbum=album;gallery.setMore(visibleItems.size(),offset->{JSONObject page=galleryApi.request("/api/library?kind=photos&q="+CloudApi.encode(galleryQuery)+"&album="+galleryAlbum+"&offset="+offset+"&limit=100","GET",null);JSONArray rows=page.getJSONArray("items");List<PhotoGalleryDialog.Photo> additional=new ArrayList<>();for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);if(PhotoGalleryDialog.isPhoto(row))additional.add(new PhotoGalleryDialog.Photo(row,row,null));}return new PhotoGalleryDialog.Page(additional,rows.length(),page.optBoolean("hasMore"));});}dialog=gallery;gallery.show();
         }catch(Exception error){message(error.getMessage());}
     }
     private void actions(JSONObject item){

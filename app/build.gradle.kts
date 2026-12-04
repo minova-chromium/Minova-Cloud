@@ -29,6 +29,7 @@ android {
 dependencies {
     implementation("androidx.work:work-runtime:2.12.0")
     implementation("androidx.core:core:1.15.0")
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
