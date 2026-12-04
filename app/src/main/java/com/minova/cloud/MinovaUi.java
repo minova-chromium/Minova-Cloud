@@ -27,6 +27,7 @@ final class MinovaUi {
                 case "photos":box(canvas,3,3,21,21,2);canvas.drawCircle(8,8,1.5f,paint);line(canvas,3,17,9,12,13,16,17,10,21,15);break;
                 case "videos":box(canvas,3,5,21,19,2);line(canvas,10,9,16,12,10,15,10,9);break;
                 case "play":line(canvas,9,5,19,12,9,19,9,5);break;
+                case "minus":line(canvas,6,12,18,12);break;
                 case "upload":line(canvas,12,16,12,3,7,8);line(canvas,12,3,17,8);line(canvas,4,15,4,21,20,21,20,15);break;
                 case "download":line(canvas,12,3,12,16,7,11);line(canvas,12,16,17,11);line(canvas,4,17,4,21,20,21,20,17);break;
                 case "search":canvas.drawCircle(10,10,6,paint);line(canvas,15,15,21,21);break;
