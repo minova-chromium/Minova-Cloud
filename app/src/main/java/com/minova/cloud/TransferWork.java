@@ -19,8 +19,9 @@ final class TransferWork {
     static String tag(String user){return "minova-"+user;}
     static void status(Context context,String user,String message,boolean error){context.getSharedPreferences("transfer-"+user,0).edit().putString("status",message).putBoolean("error",error).putLong("updated",System.currentTimeMillis()).apply();}
     static Constraints constraints(boolean wifi){return new Constraints.Builder().setRequiredNetworkType(wifi?NetworkType.UNMETERED:NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build();}
-    static void upload(Context context,String user,Uri uri,String path){
-        OneTimeWorkRequest request=new OneTimeWorkRequest.Builder(UploadWorker.class).setInputData(new Data.Builder().putString("user",user).putString("uri",uri.toString()).putString("path",path).build()).setConstraints(constraints(false)).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,15,TimeUnit.SECONDS).addTag(tag(user)).build();
+    static void upload(Context context,String user,Uri uri,String path){upload(context,user,uri,path,"");}
+    static void upload(Context context,String user,Uri uri,String path,String album){
+        OneTimeWorkRequest request=new OneTimeWorkRequest.Builder(UploadWorker.class).setInputData(new Data.Builder().putString("user",user).putString("uri",uri.toString()).putString("path",path).putString("album",album==null?"":album).build()).setConstraints(constraints(false)).setBackoffCriteria(BackoffPolicy.EXPONENTIAL,15,TimeUnit.SECONDS).addTag(tag(user)).build();
         WorkManager.getInstance(context).enqueueUniqueWork("uploads-"+user,ExistingWorkPolicy.APPEND_OR_REPLACE,request);
     }
     static void schedule(Context context,String user,boolean enabled,boolean wifi){

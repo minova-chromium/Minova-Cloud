@@ -17,7 +17,8 @@ public final class UploadWorker extends Worker {
             if(info.size>256L*1024*1024){setForegroundAsync(TransferWork.foreground(getApplicationContext())).get();engine.allowLongTransfer();}
             TransferWork.status(getApplicationContext(),user,"Preparing "+info.name,false);
             String hash=engine.checksum(uri);if(!folder.isEmpty())api.ensureFolder(folder);
-            engine.upload(uri,info,(folder.isEmpty()?"":folder+"/")+info.name,hash,false,(name,sent,size)->TransferWork.status(getApplicationContext(),user,"Uploading "+name+" · "+(size==0?100:sent*100/size)+"%",false));
+            String uploaded=engine.upload(uri,info,(folder.isEmpty()?"":folder+"/")+info.name,hash,false,(name,sent,size)->TransferWork.status(getApplicationContext(),user,"Uploading "+name+" · "+(size==0?100:sent*100/size)+"%",false));
+            String album=getInputData().getString("album");if(album!=null&&!album.isEmpty())try{api.request("/api/albums/items","POST",new org.json.JSONObject().put("id",album).put("paths",new org.json.JSONArray().put(uploaded)));}catch(Exception error){TransferWork.status(getApplicationContext(),user,"Uploaded "+info.name+"; could not add it to the album. Find it in All photos or Files.",true);return Result.failure();}
             TransferWork.status(getApplicationContext(),user,"Uploaded "+info.name,false);return Result.success();
         }catch(Exception error){
             boolean retry=!(error instanceof CloudApi.ApiException)||((CloudApi.ApiException)error).status>=500||((CloudApi.ApiException)error).status==429;
