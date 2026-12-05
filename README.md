@@ -71,7 +71,7 @@ The server itself, account data, user files, Gmail credentials, and deployment c
 
 GitHub runs Android compilation, lint, signature checks, and release packaging. `CloudIntegrationTest` is an optional emulator test against an isolated Minova server fixture on port 4178 through `adb reverse`; it uses a fixed synthetic account and never targets production. It covers Keystore storage, interrupted upload recovery with matching SHA-256, backup deduplication after receipt loss, rename/trash/restore visibility, and photo orientation. Do not point that test at a live user account.
 
-For the full eight-test suite, run `node test/fixture.mjs` in this checkout with the sibling server available, forward emulator port 4178 with adb, and supply a nonpersonal MP4 at ignored `app/src/androidTest/assets/qa-video.mp4`. Grant media permissions and all-files access only to the isolated debug test package. Never grant test permissions to, or uninstall, a production installation. See VALIDATION.md for scope and prerequisites.
+For the instrumentation suite, run `node test/fixture.mjs` in this checkout with the sibling server available, forward emulator port 4178 with adb, and supply a nonpersonal MP4 at ignored `app/src/androidTest/assets/qa-video.mp4`. Grant media permissions and all-files access only to the isolated debug test package. Never grant test permissions to, or uninstall, a production installation. See VALIDATION.md for scope and prerequisites.
 
 The Cloud header uses the supplied two-row white/cyan wordmark. Its lettering is retained exactly; transparent padding is trimmed for display. The approved cloud/M launcher icon is retained.
 
@@ -106,3 +106,14 @@ New album backup bytes are stored below `Pictures/Phone backups/<named phone>/Al
 In Photos or Videos, choose Albums → Create album. Hold cloud media to select multiple items, then use Add selected items to album. You can also create an album from that selection or remove items from the current album. Rename/delete actions are available in Albums; deleting an album keeps the original files. Uploads started inside a cloud album are added to it. Cloud albums are private collections of existing file references, so one file can belong to multiple albums without additional storage. They sync between Android and the website; normal file storage and Explorer remain the source of the originals. Membership follows server moves/renames and returns when a trashed file is restored. The existing server traversal/membership bound is 20,000 media entries per album, with up to 200 albums per account.
 
 The server checkout must include the authenticated `/api/albums` and `/api/albums/items` endpoints before installing this version.
+
+
+## Photo-cover albums and verified phone cleanup — 1.9.0
+
+Cloud albums and phone albums now use photo-cover cards. Cloud covers sync with the website: open an album photo's actions and choose Use as album cover. Empty albums show a placeholder until they contain a photo.
+
+To free phone storage after a whole-album backup, open More → Phone albums, choose the phone album, and select Remove backed-up phone copies. On this phone also offers Remove backed-up selected copies for individual selections. Verified gallery uploads are eligible too. The cloud files and album remain available, including in Windows Explorer.
+
+A whole-album review requires full photo/video access and a matching backup receipt for every item in the initial album snapshot. Minova hashes each current phone original and verifies its private Cloud copy, then repeats verification after your confirmation. Missing or changed copies block removal. Android separately asks for approval in groups of up to 2,000 items. Cancellation, changed account, expired verification, or reopening the screen requires another review. Newly added phone media is excluded from an existing review; no worker deletes originals or automatically advances to the next removal request. Cleanup removes verified MediaStore photos/videos, not arbitrary folder contents or vendor-only virtual albums.
+
+The server checkout must include `/api/thumbnail`, `/api/backup-verify`, and album cover metadata before installing this version. All endpoints require the existing Minova session and account access; backup verification also requires CSRF protection.
